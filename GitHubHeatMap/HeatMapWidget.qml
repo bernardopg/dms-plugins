@@ -136,6 +136,11 @@ PluginComponent {
             return
         }
 
+        if (isLoading || githubProcess.running) {
+            console.log("GitHub: Skipping refresh (request already in progress)")
+            return
+        }
+
         // Cooldown: prevent refreshes within 30 seconds of last refresh
         const now = Date.now()
         if (lastRefreshTime && (now - lastRefreshTime) < 30000) {
@@ -182,11 +187,17 @@ today_timestamp=$(date -d "$today" +%s)
 url="https://github-contributions-api.jogruber.de/v4/$GITHUB_USERNAME?y=last"
 
 temp_response=$(mktemp)
-http_code=$(curl -s -w "%{http_code}" -o "$temp_response" "$url")
+curl_exit=0
+http_code=$(curl --silent --show-error --connect-timeout 5 --max-time 15 --retry 2 --retry-all-errors -w "%{http_code}" -o "$temp_response" "$url") || curl_exit=$?
 body=$(cat "$temp_response")
 rm -f "$temp_response"
 
 # 3. Validation
+if [ "$curl_exit" -ne 0 ]; then
+    printf '{"contributions":[],"total":0,"error":true,"errorMessage":"Network request failed (curl exit %s)"}\n' "$curl_exit"
+    exit "$curl_exit"
+fi
+
 if [ "$http_code" != "200" ]; then
     printf '{"contributions":[],"total":0,"error":true,"errorMessage":"User not found or API error (HTTP %s)"}\n' "$http_code"
     exit 1
